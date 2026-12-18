@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SmartStudy AI — Preview</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: { extend: { colors: {
+      brand: {50:"#eef6ff",100:"#d9eaff",200:"#bcd9ff",300:"#8ec1ff",400:"#599fff",
+              500:"#2f7bff",600:"#1a5ef0",700:"#1548c7",800:"#173d9e",900:"#18367d"}
+    }}}
+  };
+</script>
+<style>
+  .fade-in { animation: fadeIn 0.35s ease-out; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:4px; }
+  .dark ::-webkit-scrollbar-thumb { background:#334155; }
+  .line-clamp-2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .spinner { border:3px solid #e5e7eb; border-top-color:#1a5ef0; border-radius:50%; width:20px; height:20px; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased">
+<div class="flex min-h-screen">
+  <aside id="sidebar" class="w-60 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-col shrink-0 hidden md:flex">
+    <div class="p-5 border-b border-slate-200 dark:border-slate-800">
+      <a href="#" onclick="go('dashboard');return false;" class="text-xl font-bold">SmartStudy <span class="text-brand-600">AI</span></a>
+    </div>
+    <nav id="nav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
+    <div class="p-3 border-t border-slate-200 dark:border-slate-800">
+      <button onclick="logout()" class="flex items-center gap-3 w-full px-3 py-2 rounded-xl text-sm hover:bg-slate-100 dark:hover:bg-slate-800">
+        <i data-lucide="log-out" class="w-4 h-4"></i> Log out
+      </button>
+    </div>
+  </aside>
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="flex items-center justify-between px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleSidebar()" class="md:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+        <div class="text-sm">
+          <span class="text-slate-500">Welcome back,</span>
+          <span class="font-medium">Alex</span>
+          <span class="ml-2 px-2 py-0.5 rounded bg-amber-100 text-amber-700 text-xs font-medium">Free</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="toggleTheme()" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i id="theme-icon" data-lucide="moon" class="w-5 h-5"></i>
+        </button>
+        <div class="w-9 h-9 rounded-full bg-brand-600 text-white grid place-items-center font-semibold text-sm">A</div>
+      </div>
+    </header>
+    <main id="main" class="flex-1 p-6 overflow-auto"></main>
+  </div>
+</div>
+<div id="overlay" class="hidden fixed inset-0 bg-black/50 z-40 md:hidden" onclick="toggleSidebar()"></div>
+
+<script>
+// ============================== STATE ==============================
+const state = {
+  view: 'dashboard', theme: 'light', sidebarOpen: false,
+  papers: [
+    { id:'p1', title:'Mathematics 2023 Past Paper', subject:'Mathematics', classLevel:'10', board:'FBISE', year:2023, type:'PDF', size:'2.4 MB', extracted:'Algebra, Trigonometry, Geometry — 24 questions extracted' },
+    { id:'p2', title:'Physics Final 2022', subject:'Physics', classLevel:'10', board:'FBISE', year:2022, type:'PDF', size:'1.8 MB', extracted:'Mechanics, Electricity, Waves — 18 questions extracted' },
+    { id:'p3', title:'Chemistry Mid-Term 2023', subject:'Chemistry', classLevel:'10', board:'Punjab', year:2023, type:'DOCX', size:'892 KB', extracted:'Organic chemistry, Periodic table — 20 questions extracted' },
+    { id:'p4', title:'Biology Paper 2021', subject:'Biology', classLevel:'10', board:'FBISE', year:2021, type:'Image (OCR)', size:'3.1 MB', extracted:'Cell biology, Genetics — 16 questions extracted' },
+    { id:'p5', title:'English Literature 2023', subject:'English', classLevel:'10', board:'Punjab', year:2023, type:'PDF', size:'1.2 MB', extracted:'Poetry, Prose, Grammar — 15 questions extracted' }
+  ],
+  quizzes: [
+    { id:'q1', title:'Mathematics Quiz #1', difficulty:'medium', questionCount:5, date:'2024-01-15', percentage:80, obtained:8, total:10 },
+    { id:'q2', title:'Physics Quiz #2', difficulty:'hard', questionCount:10, date:'2024-01-12', percentage:65, obtained:13, total:20 },
+    { id:'q3', title:'Chemistry Practice', difficulty:'easy', questionCount:8, date:'2024-01-10', percentage:90, obtained:18, total:20 }
+  ],
+  leaderboard: [
+    { rank:1, name:'Sarah K.', attempts:42, avg:92.4, best:100, streak:8 },
+    { rank:2, name:'Alex M.', attempts:38, avg:88.1, best:97, streak:5, isMe:true },
+    { rank:3, name:'Hassan R.', attempts:35, avg:85.7, best:95, streak:4 },
+    { rank:4, name:'Priya S.', attempts:30, avg:82.3, best:92, streak:3 },
+    { rank:5, name:'Omar F.', attempts:28, avg:79.6, best:88, streak:2 },
+    { rank:6, name:'Emma L.', attempts:25, avg:76.2, best:85, streak:1 },
+    { rank:7, name:'David C.', attempts:22, avg:73.5, best:82, streak:0 }
+  ],
+  notes: [
+    { id:'n1', title:'Mathematics — Chapter 1 Summary', type:'detailed', date:'2024-01-15',
+      preview:'## Quadratic Equations\n\n- **Standard form**: ax² + bx + c = 0\n- **Quadratic formula**: x = (-b ± √(b²-4ac)) / 2a\n- **Discriminant**: b²-4ac determines the nature of roots\n  - > 0: two distinct real roots\n  - = 0: one repeated root\n  - < 0: two complex roots\n\n## Key Definitions\n- **Root**: A value of x that satisfies the equation\n- **Coefficient**: Numbers a, b, c in the equation' },
+    { id:'n2', title:'Physics — Mechanics Revision', type:'revision', date:'2024-01-13',
+      preview:'## Key Formulas\n\n- F = ma (Newton\'s 2nd Law)\n- v = u + at\n- s = ut + ½at²\n- v² = u² + 2as\n\n## Important Concepts\n- **Inertia**: Resistance to change in motion\n- **Momentum**: p = mv\n- **Work**: W = Fd cosθ\n\n## Practice Questions\n1. A 5kg object accelerates at 3 m/s². What force acts on it?\n2. A car accelerates from rest to 20 m/s in 4s. Find its acceleration.' }
+  ],
+  currentQuiz: null, quizAnswers: {}, quizStep: 0, quizStartTime: 0, lastResult: null,
+  chatMessages: [{ role:'assistant', content:'Hi Alex! 👋 I can help you with questions from your uploaded papers and notes. Try asking me about the Pythagorean theorem, or upload a paper first.' }],
+  charts: {}, noteBusy: false, chatBusy: false
+};
+
+const DEMO_QUIZ = {
+  id:'demo-quiz', title:'Mathematics 2023 — Demo Quiz', difficulty:'medium', timeLimit:0,
+  questions: [
+    { id:1, type:'mcq', marks:2, question:'What is the discriminant of the quadratic equation 2x² + 3x + 1 = 0?', options:['1','2','3','4'], correct:0, explanation:'For ax² + bx + c = 0, discriminant = b² - 4ac = 3² - 4(2)(1) = 9 - 8 = 1.' },
+    { id:2, type:'mcq', marks:2, question:'If sin θ = 3/5, what is cos θ for θ in Quadrant I?', options:['4/5','3/4','5/4','5/3'], correct:0, explanation:'Using sin²θ + cos²θ = 1: cos²θ = 1 - 9/25 = 16/25, so cos θ = 4/5 (positive in Quadrant I).' },
+    { id:3, type:'truefalse', marks:2, question:'The sum of angles in a triangle is 360°.', correct:false, explanation:'The sum of interior angles in any triangle is always 180°, not 360°.' },
+    { id:4, type:'fill', marks:2, question:'The derivative of sin(x) is ________.', correct:'cos(x)', explanation:'By standard derivative rules, d/dx[sin(x)] = cos(x).' },
+    { id:5, type:'short', marks:2, question:'State the Pythagorean theorem.', correct:'In a right triangle, the square of the hypotenuse equals the sum of squares of the other two sides: a² + b² = c².', explanation:'The Pythagorean theorem states that for a right-angled triangle with legs a, b and hypotenuse c: a² + b² = c².' }
+  ]
+};
+
+const NAV = [
+  { id:'dashboard', label:'Dashboard', icon:'layout-dashboard' },
+  { id:'papers', label:'Past Papers', icon:'file-text' },
+  { id:'quiz', label:'Quiz Generator', icon:'brain' },
+  { id:'leaderboard', label:'Leaderboard', icon:'trophy' },
+  { id:'notes', label:'AI Notes', icon:'notebook-pen' },
+  { id:'assistant', label:'Study Assistant', icon:'message-square' },
+  { id:'bookmarks', label:'Bookmarks', icon:'bookmark' },
+  { id:'settings', label:'Settings', icon:'settings' },
+  { id:'admin', label:'Admin', icon:'shield' }
+];
+
+// ============================== HELPERS ==============================
+function toast(msg, type='info') {
+  const colors = { info:'bg-slate-900', success:'bg-green-600', error:'bg-red-600' };
+  const t = document.createElement('div');
+  t.className = `fixed bottom-6 right-6 ${colors[type]} text-white px-4 py-3 rounded-xl shadow-lg z-[60] fade-in text-sm font-medium`;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+function destroyCharts() {
+  Object.values(state.charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  state.charts = {};
+}
+
+function renderNav() {
+  document.getElementById('nav').innerHTML = NAV.map(item => `
+    <button onclick="go('${item.id}')" class="flex items-center gap-3 w-full px-3 py-2 rounded-xl text-sm transition ${state.view === item.id ? 'bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 font-medium' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
+      <i data-lucide="${item.icon}" class="w-4 h-4"></i><span>${item.label}</span>
+    </button>`).join('');
+}
+
+function go(view) {
+  state.view = view;
+  if (state.sidebarOpen) toggleSidebar();
+  destroyCharts();
+  renderNav();
+  render();
+}
+
+function toggleSidebar() {
+  state.sidebarOpen = !state.sidebarOpen;
+  const sb = document.getElementById('sidebar'), ov = document.getElementById('overlay');
+  if (state.sidebarOpen) {
+    sb.classList.remove('hidden'); sb.classList.add('flex','fixed','z-50','inset-y-0','left-0');
+    ov.classList.remove('hidden');
+  } else {
+    sb.classList.add('hidden'); sb.classList.remove('flex','fixed','z-50','inset-y-0','left-0');
+    ov.classList.add('hidden');
+  }
+}
+
+function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.classList.toggle('dark', state.theme === 'dark');
+  document.getElementById('theme-icon').setAttribute('data-lucide', state.theme === 'dark' ? 'sun' : 'moon');
+  lucide.createIcons();
+  render();
+}
+
+function logout() { toast('Logged out (demo only)'); }
+
+// ============================== VIEW RENDERS ==============================
+function statCard(label, value, icon, color) {
+  return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+    <div class="flex items-start justify-between">
+      <div><p class="text-sm text-slate-500">${label}</p><p class="text-2xl font-bold mt-1">${value}</p></div>
+      <div class="p-2.5 rounded-xl ${color}"><i data-lucide="${icon}" class="w-5 h-5"></i></div>
+    </div></div>`;
+}
+
+function subjectBar(label, pct, color) {
+  return `<div>
+    <div class="flex justify-between text-sm mb-1.5"><span class="font-medium">${label}</span><span class="text-slate-500">${pct}%</span></div>
+    <div class="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+      <div class="${color} h-full rounded-full transition-all duration-700" style="width:${pct}%"></div>
+    </div></div>`;
+}
+
+function renderDashboard() {
+  return `<div class="space-y-6 fade-in max-w-7xl mx-auto">
+    <div class="flex items-end justify-between flex-wrap gap-3">
+      <div><h1 class="text-2xl font-bold">Dashboard</h1><p class="text-sm text-slate-500 mt-1">Your learning overview at a glance</p></div>
+      <button onclick="go('quiz')" class="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2">
+        <i data-lucide="plus" class="w-4 h-4"></i> New Quiz</button>
+    </div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      ${statCard('Quizzes Attempted','3','brain','text-blue-600 bg-blue-50 dark:bg-blue-900/20')}
+      ${statCard('Average Score','78%','trending-up','text-green-600 bg-green-50 dark:bg-green-900/20')}
+      ${statCard('Highest Score','90%','award','text-amber-600 bg-amber-50 dark:bg-amber-900/20')}
+      ${statCard('Study Time','2h 34m','clock','text-purple-600 bg-purple-50 dark:bg-purple-900/20')}
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <div class="flex items-center justify-between mb-4"><h2 class="font-semibold">Performance Trend</h2><span class="text-xs text-slate-500">Last 30 days</span></div>
+        <div class="h-56"><canvas id="perfChart"></canvas></div>
+      </div>
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <h2 class="font-semibold mb-4">Subject Mastery</h2>
+        <div class="space-y-4">
+          ${subjectBar('Mathematics',85,'bg-blue-500')}
+          ${subjectBar('Physics',72,'bg-purple-500')}
+          ${subjectBar('Chemistry',90,'bg-green-500')}
+          ${subjectBar('Biology',65,'bg-amber-500')}
+          ${subjectBar('English',78,'bg-pink-500')}
+        </div>
+      </div>
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <div class="flex items-center justify-between mb-4"><h2 class="font-semibold">Recent Quiz Results</h2><button onclick="go('leaderboard')" class="text-brand-600 text-xs">View all</button></div>
+        <div class="space-y-3">
+          ${state.quizzes.map(q => `
+            <div class="flex items-center justify-between p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer" onclick="showResultsForQuiz('${q.id}')">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 grid place-items-center"><i data-lucide="brain" class="w-5 h-5 text-brand-600"></i></div>
+                <div><p class="text-sm font-medium">${q.title}</p><p class="text-xs text-slate-500">${q.date} · ${q.questionCount} questions</p></div>
+              </div>
+              <span class="text-sm font-semibold ${q.percentage >= 75 ? 'text-green-600' : q.percentage >= 60 ? 'text-amber-600' : 'text-red-600'}">${q.percentage}%</span>
+            </div>`).join('')}
+        </div>
+      </div>
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <div class="flex items-center justify-between mb-4"><h2 class="font-semibold">Recent Uploads</h2><button onclick="go('papers')" class="text-brand-600 text-xs">View all</button></div>
+        <div class="space-y-3">
+          ${state.papers.slice(0,4).map(p => `
+            <div class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition">
+              <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 grid place-items-center"><i data-lucide="file-text" class="w-5 h-5 text-slate-600"></i></div>
+              <div class="flex-1 min-w-0"><p class="text-sm font-medium truncate">${p.title}</p><p class="text-xs text-slate-500">${p.subject} · ${p.year}</p></div>
+              <span class="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${p.type}</span>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderPapers() {
+  return `<div class="space-y-6 fade-in max-w-7xl mx-auto">
+    <div><h1 class="text-2xl font-bold">Past Papers Library</h1><p class="text-sm text-slate-500 mt-1">${state.papers.length} papers in your library</p></div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+      <div class="flex items-center gap-2 mb-4"><i data-lucide="upload" class="w-5 h-5 text-brand-600"></i><h2 class="font-semibold">Upload New Paper</h2></div>
+      <div class="border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-2xl p-8 text-center hover:border-brand-500 transition cursor-pointer" onclick="simulateUpload()">
+        <i data-lucide="upload-cloud" class="w-12 h-12 mx-auto text-slate-400 mb-3"></i>
+        <p class="text-sm font-medium">Click to upload or drag and drop</p>
+        <p class="text-xs text-slate-500 mt-1">PDF, DOCX, TXT, or image (OCR) · Max 20 MB</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      ${['All','Mathematics','Physics','Chemistry','Biology','English'].map(f => `
+        <button class="px-4 py-2 rounded-xl text-sm font-medium ${f === 'All' ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'}">${f}</button>`).join('')}
+    </div>
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+      ${state.papers.map(p => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 hover:shadow-lg transition">
+          <div class="flex items-start justify-between mb-3">
+            <div class="w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-900/30 grid place-items-center"><i data-lucide="file-text" class="w-5 h-5 text-brand-600"></i></div>
+            <span class="text-xs px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${p.type}</span>
+          </div>
+          <h3 class="font-semibold text-sm mb-1">${p.title}</h3>
+          <p class="text-xs text-slate-500 mb-3">${p.subject} · Class ${p.classLevel} · ${p.board} · ${p.year}</p>
+          <p class="text-xs text-slate-600 dark:text-slate-400 mb-4 line-clamp-2">${p.extracted}</p>
+          <div class="flex gap-2">
+            <button onclick="startQuizFromPaper('${p.id}')" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium px-3 py-2 rounded-lg flex items-center justify-center gap-1.5">
+              <i data-lucide="brain" class="w-3.5 h-3.5"></i> Generate Quiz</button>
+            <button onclick="toast('Download started (demo)','success')" class="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
+          </div>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderQuizGenerator() {
+  return `<div class="space-y-6 fade-in max-w-3xl mx-auto">
+    <div><h1 class="text-2xl font-bold">AI Quiz Generator</h1><p class="text-sm text-slate-500 mt-1">Generate a quiz from any past paper using Claude AI</p></div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+      <div>
+        <label class="text-sm font-medium block mb-2">Select Paper</label>
+        <select class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500">
+          ${state.papers.map(p => `<option>${p.title}</option>`).join('')}
+        </select>
+      </div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div><label class="text-sm font-medium block mb-2">Questions</label>
+          <input type="number" value="5" min="1" max="30" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500"/></div>
+        <div><label class="text-sm font-medium block mb-2">Difficulty</label>
+          <select class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500">
+            <option>Easy</option><option selected>Medium</option><option>Hard</option></select></div>
+        <div><label class="text-sm font-medium block mb-2">Time Limit (min)</label>
+          <input type="number" value="0" min="0" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500"/></div>
+      </div>
+      <div>
+        <label class="text-sm font-medium block mb-2">Mode</label>
+        <div class="flex gap-2">
+          <button class="flex-1 px-4 py-2 rounded-xl text-sm border-2 border-brand-500 bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 font-medium">Practice</button>
+          <button class="flex-1 px-4 py-2 rounded-xl text-sm border-2 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">Exam Simulation</button>
+        </div>
+      </div>
+      <div>
+        <label class="text-sm font-medium block mb-2">Question Types</label>
+        <div class="flex flex-wrap gap-2">
+          ${['MCQ','True/False','Fill in blanks','Short answer','Subjective'].map((t,i) => `
+            <button onclick="this.classList.toggle('ring-2'); this.classList.toggle('ring-brand-500')" class="px-4 py-2 rounded-xl text-sm border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 ${i === 0 ? 'ring-2 ring-brand-500 bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300' : ''}">${t}</button>`).join('')}
+        </div>
+      </div>
+      <div>
+        <label class="text-sm font-medium block mb-2">Specific Topics (optional)</label>
+        <input type="text" placeholder="e.g. Algebra, Trigonometry" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500"/>
+      </div>
+      <button onclick="generateQuiz()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition">
+        <i data-lucide="sparkles" class="w-4 h-4"></i> Generate Quiz with AI</button>
+    </div>
+  </div>`;
+}
+
+function renderQuizPlayer() {
+  const q = state.currentQuiz.questions[state.quizStep];
+  const total = state.currentQuiz.questions.length;
+  const progress = ((state.quizStep + 1) / total) * 100;
+  const answered = Object.keys(state.quizAnswers).length;
+  const currentAnswer = state.quizAnswers[q.id];
+  return `<div class="space-y-6 fade-in max-w-3xl mx-auto">
+    <div class="flex items-center justify-between">
+      <h1 class="text-lg font-semibold">${state.currentQuiz.title}</h1>
+      <button onclick="go('quiz')" class="text-sm text-slate-500 hover:text-slate-700">✕ Exit</button>
+    </div>
+    <div>
+      <div class="flex justify-between text-xs text-slate-500 mb-2"><span>Question ${state.quizStep + 1} of ${total}</span><span>${answered}/${total} answered</span></div>
+      <div class="h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+        <div class="h-full bg-brand-600 rounded-full transition-all duration-500" style="width:${progress}%"></div>
+      </div>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
+      <div class="flex items-center gap-2 mb-4">
+        <span class="text-xs px-2 py-1 rounded-lg bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 font-medium uppercase">${q.type}</span>
+        <span class="text-xs text-slate-500">${q.marks} mark${q.marks > 1 ? 's' : ''}</span>
+      </div>
+      <p class="text-lg font-medium mb-5">${q.question}</p>
+      ${q.type === 'mcq' ? `
+        <div class="space-y-2">${q.options.map((opt, i) => `
+          <label class="flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${currentAnswer === i ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}">
+            <input type="radio" name="q-${q.id}" ${currentAnswer === i ? 'checked' : ''} onchange="selectAnswer(${q.id}, ${i})" class="w-4 h-4 accent-brand-600"/>
+            <span class="text-sm">${opt}</span></label>`).join('')}</div>` : ''}
+      ${q.type === 'truefalse' ? `
+        <div class="flex gap-3">${[true, false].map(v => `
+          <button onclick="selectAnswer(${q.id}, ${v})" class="flex-1 py-3 rounded-xl border-2 font-medium transition ${currentAnswer === v ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 text-brand-700' : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'}">${v ? 'True' : 'False'}</button>`).join('')}</div>` : ''}
+      ${q.type === 'fill' ? `
+        <input type="text" value="${currentAnswer || ''}" oninput="selectAnswer(${q.id}, this.value, false)" placeholder="Type your answer..." class="w-full rounded-xl border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:border-brand-500"/>` : ''}
+      ${q.type === 'short' ? `
+        <textarea rows="4" oninput="selectAnswer(${q.id}, this.value, false)" placeholder="Type your answer..." class="w-full rounded-xl border-2 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:border-brand-500">${currentAnswer || ''}</textarea>
+        <p class="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5"></i> Subjective answers are AI-estimated. Manual review available.</p>` : ''}
+    </div>
+    <div class="flex justify-between">
+      <button onclick="prevQuestion()" ${state.quizStep === 0 ? 'disabled' : ''} class="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-medium text-sm hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed">← Previous</button>
+      ${state.quizStep < total - 1 ? `
+        <button onclick="nextQuestion()" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-medium text-sm">Next →</button>`
+      : `<button onclick="submitQuiz()" class="px-5 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-medium text-sm flex items-center gap-2">
+          <i data-lucide="check-circle" class="w-4 h-4"></i> Submit Quiz</button>`}
+    </div>
+  </div>`;
+}
+
+function renderResults() {
+  const r = state.lastResult, pct = r.percentage;
+  const level = pct >= 80 ? 'Excellent' : pct >= 60 ? 'Good' : pct >= 40 ? 'Fair' : 'Needs work';
+  const levelColor = pct >= 80 ? 'text-green-600' : pct >= 60 ? 'text-blue-600' : pct >= 40 ? 'text-amber-600' : 'text-red-600';
+  return `<div class="space-y-6 fade-in max-w-4xl mx-auto">
+    <div class="text-center">
+      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-sm font-medium mb-4">
+        <i data-lucide="check-circle" class="w-4 h-4"></i> Quiz Complete</div>
+      <h1 class="text-3xl font-bold">${pct}%</h1>
+      <p class="text-lg ${levelColor} font-medium mt-1">${level}</p>
+      <p class="text-sm text-slate-500 mt-1">${r.obtained} out of ${r.total} marks</p>
+    </div>
+    <div class="h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+      <div class="h-full bg-gradient-to-r from-brand-500 to-brand-600 rounded-full transition-all duration-1000" style="width:${pct}%"></div>
+    </div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      ${statCard('Total',String(r.total),'list','text-blue-600 bg-blue-50 dark:bg-blue-900/20')}
+      ${statCard('Correct',String(r.correct),'check-circle','text-green-600 bg-green-50 dark:bg-green-900/20')}
+      ${statCard('Incorrect',String(r.incorrect),'x-circle','text-red-600 bg-red-50 dark:bg-red-900/20')}
+      ${statCard('Time',r.timeStr,'clock','text-purple-600 bg-purple-50 dark:bg-purple-900/20')}
+    </div>
+    <div class="flex gap-3 justify-center flex-wrap">
+      <button onclick="startQuizFromPaper('p1')" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-medium text-sm flex items-center gap-2">
+        <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Retake</button>
+      <button onclick="go('dashboard')" class="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-medium text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Back to Dashboard</button>
+    </div>
+    <div>
+      <h2 class="text-lg font-semibold mb-4">Answer Review</h2>
+      <div class="space-y-3">
+        ${state.currentQuiz.questions.map((q, i) => {
+          const d = r.detail.find(x => x.id === q.id);
+          const correct = d.earned >= q.marks;
+          return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+            <div class="flex items-start gap-3 mb-3">
+              <div class="w-7 h-7 rounded-lg grid place-items-center shrink-0 ${correct ? 'bg-green-100 dark:bg-green-900/30 text-green-600' : 'bg-red-100 dark:bg-red-900/30 text-red-600'}">
+                <i data-lucide="${correct ? 'check' : 'x'}" class="w-4 h-4"></i></div>
+              <div class="flex-1"><p class="font-medium text-sm">${i + 1}. ${q.question}</p><p class="text-xs text-slate-500 mt-1">${d.earned}/${q.marks} marks</p></div>
+            </div>
+            <div class="ml-10 space-y-2 text-sm">
+              ${q.type === 'mcq' ? `
+                <p><span class="text-slate-500">Your answer:</span> <span class="${correct ? 'text-green-600' : 'text-red-600'} font-medium">${d.answer !== null && d.answer !== undefined ? q.options[d.answer] : '(not answered)'}</span></p>
+                <p><span class="text-slate-500">Correct answer:</span> <span class="text-green-600 font-medium">${q.options[q.correct]}</span></p>` : ''}
+              ${q.type === 'truefalse' ? `
+                <p><span class="text-slate-500">Your answer:</span> <span class="${correct ? 'text-green-600' : 'text-red-600'} font-medium">${String(d.answer ?? '(not answered)')}</span></p>
+                <p><span class="text-slate-500">Correct:</span> <span class="text-green-600 font-medium">${String(q.correct)}</span></p>` : ''}
+              ${(q.type === 'fill' || q.type === 'short') ? `
+                <p><span class="text-slate-500">Your answer:</span> <span class="font-medium">${d.answer || '(empty)'}</span></p>
+                <p><span class="text-slate-500">Model answer:</span> <span class="text-green-600">${q.correct}</span></p>` : ''}
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 mt-2">
+                <p class="text-xs text-slate-600 dark:text-slate-400"><strong class="text-slate-900 dark:text-slate-200">Explanation:</strong> ${q.explanation}</p>
+              </div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderLeaderboard() {
+  return `<div class="space-y-6 fade-in max-w-5xl mx-auto">
+    <div><h1 class="text-2xl font-bold">Leaderboard</h1><p class="text-sm text-slate-500 mt-1">Top performers this month</p></div>
+    <div class="flex gap-2">
+      ${['Overall','Weekly','Monthly'].map((t, i) => `
+        <button class="px-4 py-2 rounded-xl text-sm font-medium ${i === 0 ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'}">${t}</button>`).join('')}
+    </div>
+    <div class="grid md:grid-cols-3 gap-4">
+      ${[state.leaderboard[1], state.leaderboard[0], state.leaderboard[2]].map((u, i) => {
+        const rank = [2, 1, 3][i];
+        const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
+        return `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center ${rank === 1 ? 'ring-2 ring-amber-400 md:-mt-4' : ''}">
+          <div class="text-4xl mb-2">${medal}</div>
+          <div class="w-16 h-16 rounded-full bg-brand-600 text-white grid place-items-center font-bold text-xl mx-auto mb-3">${u.name.charAt(0)}</div>
+          <p class="font-semibold">${u.name}</p>
+          <p class="text-2xl font-bold text-brand-600 mt-2">${u.avg}%</p>
+          <p class="text-xs text-slate-500 mt-1">avg score</p>
+          <div class="flex justify-around mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs">
+            <div><p class="font-semibold">${u.attempts}</p><p class="text-slate-500">quizzes</p></div>
+            <div><p class="font-semibold">${u.best}%</p><p class="text-slate-500">best</p></div>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500">
+          <tr><th class="text-left px-4 py-3">Rank</th><th class="text-left px-4 py-3">Student</th><th class="text-right px-4 py-3">Attempts</th><th class="text-right px-4 py-3">Avg %</th><th class="text-right px-4 py-3">Best</th><th class="text-right px-4 py-3">Streak</th></tr>
+        </thead>
+        <tbody>
+          ${state.leaderboard.map(u => `
+            <tr class="border-t border-slate-200 dark:border-slate-800 ${u.isMe ? 'bg-brand-50 dark:bg-brand-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}">
+              <td class="px-4 py-3 font-semibold">#${u.rank}</td>
+              <td class="px-4 py-3"><div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-full bg-brand-600 text-white grid place-items-center text-xs font-semibold">${u.name.charAt(0)}</div>
+                <span class="font-medium">${u.name}${u.isMe ? ' <span class="text-xs text-brand-600">(you)</span>' : ''}</span>
+              </div></td>
+              <td class="px-4 py-3 text-right">${u.attempts}</td>
+              <td class="px-4 py-3 text-right font-medium">${u.avg}%</td>
+              <td class="px-4 py-3 text-right">${u.best}%</td>
+              <td class="px-4 py-3 text-right">${u.streak ? '🔥 ' + u.streak : '—'}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function renderNotes() {
+  return `<div class="space-y-6 fade-in max-w-5xl mx-auto">
+    <div><h1 class="text-2xl font-bold">AI Notes Maker</h1><p class="text-sm text-slate-500 mt-1">Generate study notes strictly from your uploaded source — never invented</p></div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+      <div class="grid md:grid-cols-2 gap-4">
+        <div><label class="text-sm font-medium block mb-2">Select Paper</label>
+          <select id="notes-paper" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500">
+            ${state.papers.map(p => `<option>${p.title}</option>`).join('')}</select></div>
+        <div><label class="text-sm font-medium block mb-2">Note Style</label>
+          <select id="notes-style" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500">
+            <option>Detailed</option><option>Short</option><option>Bullet points</option><option>Last-minute revision</option><option>Flashcards</option></select></div>
+      </div>
+      <button onclick="generateNotes()" ${state.noteBusy ? 'disabled' : ''} class="w-full bg-brand-600 hover:bg-brand-700 text-white font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition disabled:opacity-60">
+        ${state.noteBusy ? '<div class="spinner"></div> Generating with Claude...' : '<i data-lucide="sparkles" class="w-4 h-4"></i> Generate Notes with AI'}</button>
+    </div>
+    <div class="space-y-4">
+      <h2 class="font-semibold">Saved Notes (${state.notes.length})</h2>
+      ${state.notes.map(n => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+          <div class="flex items-start justify-between mb-3 flex-wrap gap-2">
+            <div><h3 class="font-semibold">${n.title}</h3><p class="text-xs text-slate-500 mt-0.5">${n.date} · ${n.type}</p></div>
+            <div class="flex gap-2">
+              <button onclick="toast('PDF export (demo)','success')" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1"><i data-lucide="file-text" class="w-3 h-3"></i> PDF</button>
+              <button onclick="toast('DOCX export (demo)','success')" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1"><i data-lucide="download" class="w-3 h-3"></i> DOCX</button>
+            </div>
+          </div>
+          <pre class="text-sm whitespace-pre-wrap text-slate-600 dark:text-slate-400 font-sans">${n.preview}</pre>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderAssistant() {
+  return `<div class="fade-in max-w-3xl mx-auto h-full flex flex-col">
+    <div class="mb-4"><h1 class="text-2xl font-bold">AI Study Assistant</h1><p class="text-sm text-slate-500 mt-1">Ask about your papers, notes, or any topic</p></div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex-1 flex flex-col min-h-[60vh] max-h-[70vh]">
+      <div id="chat-messages" class="flex-1 overflow-auto p-5 space-y-4">
+        ${state.chatMessages.map(m => `
+          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'} fade-in">
+            ${m.role === 'assistant' ? `<div class="w-8 h-8 rounded-full bg-brand-600 text-white grid place-items-center shrink-0 mr-2"><i data-lucide="sparkles" class="w-4 h-4"></i></div>` : ''}
+            <div class="max-w-[80%] px-4 py-2.5 rounded-2xl text-sm whitespace-pre-wrap ${m.role === 'user' ? 'bg-brand-600 text-white rounded-br-sm' : 'bg-slate-100 dark:bg-slate-800 rounded-bl-sm'}">${m.content}</div>
+          </div>`).join('')}
+      </div>
+      <div class="border-t border-slate-200 dark:border-slate-800 p-4">
+        <div class="flex gap-2">
+          <input id="chat-input" type="text" placeholder="Ask a question..." onkeypress="if(event.key==='Enter') sendChat()" class="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 outline-none focus:ring-2 focus:ring-brand-500"/>
+          <button onclick="sendChat()" ${state.chatBusy ? 'disabled' : ''} class="bg-brand-600 hover:bg-brand-700 text-white px-5 py-2.5 rounded-xl font-medium text-sm disabled:opacity-60">
+            ${state.chatBusy ? '...' : 'Send'}</button>
+        </div>
+        <div class="flex gap-2 mt-3 flex-wrap">
+          ${['Explain Pythagorean theorem','Summarize Chapter 1','Generate practice questions'].map(s => `
+            <button onclick="document.getElementById('chat-input').value='${s}'; sendChat()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300">${s}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderBookmarks() {
+  return `<div class="space-y-6 fade-in max-w-5xl mx-auto">
+    <div><h1 class="text-2xl font-bold">Bookmarks</h1><p class="text-sm text-slate-500 mt-1">Your saved papers, notes, and quizzes</p></div>
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+      ${state.papers.slice(0,3).map(p => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 hover:shadow-lg transition cursor-pointer">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-900/30 grid place-items-center"><i data-lucide="file-text" class="w-5 h-5 text-brand-600"></i></div>
+            <div class="min-w-0"><p class="text-sm font-medium truncate">${p.title}</p><p class="text-xs text-slate-500">Paper · ${p.subject}</p></div>
+          </div>
+        </div>`).join('')}
+      ${state.notes.slice(0,2).map(n => `
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 hover:shadow-lg transition cursor-pointer">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-900/30 grid place-items-center"><i data-lucide="notebook-pen" class="w-5 h-5 text-purple-600"></i></div>
+            <div class="min-w-0"><p class="text-sm font-medium truncate">${n.title}</p><p class="text-xs text-slate-500">Note · ${n.type}</p></div>
+          </div>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function renderSettings() {
+  return `<div class="space-y-6 fade-in max-w-2xl mx-auto">
+    <div><h1 class="text-2xl font-bold">Settings</h1><p class="text-sm text-slate-500 mt-1">Manage your profile and privacy</p></div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+      <h2 class="font-semibold">Profile</h2>
+      <label class="block">
+        <span class="text-sm text-slate-500">Display name (shown on leaderboard)</span>
+        <input type="text" value="Alex" class="w-full mt-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-3 outline-none focus:ring-2 focus:ring-brand-500"/>
+      </label>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" class="w-4 h-4 accent-brand-600"/>
+        <span>Hide me from the leaderboard (privacy)</span>
+      </label>
+      <button onclick="toast('Saved ✅','success')" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-medium text-sm">Save changes</button>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+      <h2 class="font-semibold">Account</h2>
+      <p class="text-sm text-slate-500">Want to change your password?</p>
+      <button onclick="toast('Reset link sent (demo)','success')" class="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-medium text-sm hover:bg-slate-50 dark:hover:bg-slate-800">Send reset link</button>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+      <h2 class="font-semibold">Plan</h2>
+      <p class="text-sm text-slate-500">You're on the Free plan. Upgrade for unlimited AI usage.</p>
+      <button onclick="toast('Upgrade flow (demo)','info')" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-medium text-sm">Upgrade to Premium — $9.99/mo</button>
+    </div>
+  </div>`;
+}
+
+function renderAdmin() {
+  return `<div class="space-y-6 fade-in max-w-7xl mx-auto">
+    <div><h1 class="text-2xl font-bold">Admin Dashboard</h1><p class="text-sm text-slate-500 mt-1">Platform overview & management</p></div>
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      ${statCard('Total Users','1,284','users','text-blue-600 bg-blue-50 dark:bg-blue-900/20')}
+      ${statCard('Papers Uploaded','3,547','file-text','text-green-600 bg-green-50 dark:bg-green-900/20')}
+      ${statCard('Quizzes Generated','12,893','brain','text-purple-600 bg-purple-50 dark:bg-purple-900/20')}
+      ${statCard('Active Today','342','activity','text-amber-600 bg-amber-50 dark:bg-amber-900/20')}
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <h2 class="font-semibold mb-4">User Growth (Last 7 days)</h2>
+        <div class="h-56"><canvas id="growthChart"></canvas></div>
+      </div>
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+        <h2 class="font-semibold mb-4">Subject Distribution</h2>
+        <div class="h-56"><canvas id="subjectChart"></canvas></div>
+      </div>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+      <h2 class="font-semibold mb-4">Recent Activity</h2>
+      <div class="space-y-3">
+        ${[
+          { user:'Sarah K.', action:'uploaded a paper', detail:'Physics 2024', time:'2 min ago', icon:'upload' },
+          { user:'Alex M.', action:'completed a quiz', detail:'Mathematics — 85%', time:'10 min ago', icon:'check-circle' },
+          { user:'Hassan R.', action:'generated notes', detail:'Chemistry Chapter 3', time:'25 min ago', icon:'notebook-pen' },
+          { user:'Priya S.', action:'registered', detail:'new student account', time:'1 hour ago', icon:'user-plus' }
+        ].map(a => `
+          <div class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800">
+            <div class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 grid place-items-center"><i data-lucide="${a.icon}" class="w-4 h-4 text-slate-600"></i></div>
+            <div class="flex-1"><p class="text-sm"><span class="font-medium">${a.user}</span> ${a.action} <span class="text-slate-500">${a.detail}</span></p><p class="text-xs text-slate-500">${a.time}</p></div>
+          </div>`).join('')}
+      </div>
+    </div>
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5">
+      <h2 class="font-semibold mb-4">Quick Actions</h2>
+      <div class="grid md:grid-cols-4 gap-3">
+        ${[
+          { label:'Manage Users', icon:'users', onclick:"toast('Users page (demo)')" },
+          { label:'Manage Papers', icon:'file-text', onclick:"toast('Papers page (demo)')" },
+          { label:'Review Questions', icon:'check-circle', onclick:"toast('Reviews page (demo)')" },
+          { label:'View Reports', icon:'flag', onclick:"toast('Reports page (demo)')" }
+        ].map(a => `
+          <button onclick="${a.onclick}" class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 text-sm">
+            <i data-lucide="${a.icon}" class="w-4 h-4"></i> ${a.label}
+          </button>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+// ============================== DISPATCH ==============================
+function render() {
+  const views = {
+    dashboard: renderDashboard, papers: renderPapers, quiz: renderQuizGenerator,
+    'quiz-play': renderQuizPlayer, results: renderResults, leaderboard: renderLeaderboard,
+    notes: renderNotes, assistant: renderAssistant, bookmarks: renderBookmarks,
+    settings: renderSettings, admin: renderAdmin
+  };
+  document.getElementById('main').innerHTML = (views[state.view] || views.dashboard)();
+  lucide.createIcons();
+  initCharts();
+  if (state.view === 'assistant') {
+    const c = document.getElementById('chat-messages');
+    if (c) c.scrollTop = c.scrollHeight;
+  }
+}
+
+function initCharts() {
+  const isDark = state.theme === 'dark';
+  const grid = isDark ? 'rgba(148,163,184,0.1)' : 'rgba(148,163,184,0.15)';
+  const text = isDark ? '#94a3b8' : '#64748b';
+
+  if (state.view === 'dashboard') {
+    const ctx = document.getElementById('perfChart');
+    if (ctx) state.charts.perf = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+        datasets: [{ label:'Score %', data:[65,72,68,78,82,75,80],
+          borderColor:'#1a5ef0', backgroundColor:'rgba(26,94,240,0.1)',
+          tension:0.4, fill:true, pointRadius:4, pointBackgroundColor:'#1a5ef0' }]
+      },
+      options: {
+        responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{ display:false } },
+        scales:{
+          y:{ beginAtZero:true, max:100, grid:{ color:grid }, ticks:{ color:text } },
+          x:{ grid:{ display:false }, ticks:{ color:text } }
+        }
+      }
+    });
+  }
+
+  if (state.view === 'admin') {
+    const g = document.getElementById('growthChart');
+    if (g) state.charts.growth = new Chart(g, {
+      type: 'bar',
+      data: { labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+        datasets:[{ label:'New Users', data:[12,18,15,22,28,35,40], backgroundColor:'#1a5ef0', borderRadius:6 }] },
+      options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } },
+        scales: { y:{ beginAtZero:true, grid:{ color:grid }, ticks:{ color:text } },
+                  x:{ grid:{ display:false }, ticks:{ color:text } } } }
+    });
+
+    const s = document.getElementById('subjectChart');
+    if (s) state.charts.subject = new Chart(s, {
+      type: 'doughnut',
+      data: { labels:['Mathematics','Physics','Chemistry','Biology','English'],
+        datasets:[{ data:[30,22,18,16,14],
+          backgroundColor:['#1a5ef0','#8b5cf6','#10b981','#f59e0b','#ec4899'] }] },
+      options: { responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{ position:'right', labels:{ color:text } } }, cutout:'70%' }
+    });
+  }
+}
+
+// ============================== ACTIONS ==============================
+function simulateUpload() {
+  toast('Uploading (demo)...', 'info');
+  setTimeout(() => {
+    const newPaper = {
+      id: 'p' + Date.now(),
+      title: 'New Paper ' + new Date().toLocaleDateString(),
+      subject: 'Mathematics', classLevel: '10', board: 'FBISE',
+      year: new Date().getFullYear(), type: 'PDF', size: '1.5 MB',
+      extracted: 'Extracted text from uploaded PDF — ready for AI analysis'
+    };
+    state.papers.unshift(newPaper);
+    toast('Paper uploaded ✅', 'success');
+    render();
+  }, 1200);
+}
+
+function startQuizFromPaper(paperId) {
+  state.currentQuiz = JSON.parse(JSON.stringify(DEMO_QUIZ));
+  state.quizAnswers = {};
+  state.quizStep = 0;
+  state.quizStartTime = Date.now();
+  state.view = 'quiz-play';
+  destroyCharts();
+  renderNav();
+  render();
+}
+
+function generateQuiz() {
+  toast('✨ Generating with Claude AI...', 'info');
+  setTimeout(() => {
+    startQuizFromPaper('p1');
+    toast('Quiz ready!', 'success');
+  }, 1000);
+}
+
+function selectAnswer(qId, value, rerender = true) {
+  state.quizAnswers[qId] = value;
+  if (rerender) render();
+}
+
+function nextQuestion() {
+  if (state.quizStep < state.currentQuiz.questions.length - 1) {
+    state.quizStep++;
+    render();
+  }
+}
+
+function prevQuestion() {
+  if (state.quizStep > 0) {
+    state.quizStep--;
+    render();
+  }
+}
+
+function submitQuiz() {
+  const qs = state.currentQuiz.questions;
+  let obtained = 0, total = 0, correct = 0, incorrect = 0;
+  const detail = [];
+
+  for (const qq of qs) {
+    total += qq.marks;
+    const a = state.quizAnswers[qq.id];
+    let earned = 0;
+
+    if (qq.type === 'mcq' || qq.type === 'truefalse') {
+      earned = a === qq.correct ? qq.marks : 0;
+    } else if (qq.type === 'fill') {
+      earned = String(a || '').trim().toLowerCase() === String(qq.correct).trim().toLowerCase() ? qq.marks : 0;
+    } else {
+      // Keyword overlap heuristic for short answer (demo only)
+      const expected = String(qq.correct || '').toLowerCase();
+      const got = String(a || '').toLowerCase();
+      const words = expected.split(/\W+/).filter(w => w.length > 3);
+      const hits = words.filter(w => got.includes(w)).length;
+      earned = words.length ? Math.round((hits / words.length) * qq.marks * 10) / 10 : 0;
+    }
+
+    obtained += earned;
+    if (earned >= qq.marks) correct++;
+    else incorrect++;
+    detail.push({ id: qq.id, answer: a ?? null, earned });
+  }
+
+  const percentage = total ? Math.round((obtained / total) * 1000) / 10 : 0;
+  const elapsed = Math.floor((Date.now() - state.quizStartTime) / 1000);
+  const timeStr = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
+
+  state.lastResult = {
+    total, obtained, percentage, correct, incorrect,
+    detail, timeStr, elapsed
+  };
+
+  // Add to leaderboard quiz history
+  state.quizzes.unshift({
+    id: 'q' + Date.now(),
+    title: state.currentQuiz.title,
+    difficulty: state.currentQuiz.difficulty,
+    questionCount: qs.length,
+    date: new Date().toISOString().slice(0, 10),
+    percentage: Math.round(percentage),
+    obtained, total
+  });
+
+  state.view = 'results';
+  destroyCharts();
+  renderNav();
+  render();
+  toast('Quiz submitted! 🎉', 'success');
+}
+
+function showResultsForQuiz(quizId) {
+  const q = state.quizzes.find(x => x.id === quizId);
+  if (!q) return;
+  // Build a synthetic result from the quiz summary
+  state.currentQuiz = JSON.parse(JSON.stringify(DEMO_QUIZ));
+  state.currentQuiz.title = q.title;
+  state.lastResult = {
+    total: q.total,
+    obtained: q.obtained,
+    percentage: q.percentage,
+    correct: Math.round(q.total * (q.percentage / 100)),
+    incorrect: q.total - Math.round(q.total * (q.percentage / 100)),
+    detail: state.currentQuiz.questions.map(qq => ({ id: qq.id, answer: qq.correct, earned: qq.marks })),
+    timeStr: '2m 15s',
+    elapsed: 135
+  };
+  state.view = 'results';
+  destroyCharts();
+  renderNav();
+  render();
+}
+
+function generateNotes() {
+  if (state.noteBusy) return;
+  state.noteBusy = true;
+  render();
+  const paper = document.getElementById('notes-paper')?.value || 'Selected paper';
+  const style = document.getElementById('notes-style')?.value || 'Detailed';
+
+  setTimeout(() => {
+    const newNote = {
+      id: 'n' + Date.now(),
+      title: `${paper} — ${style} Notes`,
+      type: style.toLowerCase(),
+      date: new Date().toISOString().slice(0, 10),
+      preview: `## Summary of ${paper}\n\n**Generated in ${style} style**\n\n- **Key Concept 1**: Important definition from source material\n- **Key Concept 2**: Additional point extracted from the document\n- **Key Concept 3**: Formula or rule from the source\n\n## Important Definitions\n- **Term A**: Clear definition based strictly on the source\n- **Term B**: Another definition from the uploaded document\n\n## Practice Questions\n1. What is the main topic covered?\n2. Explain the significance of Key Concept 1.\n\n> ⚠️ Generated strictly from uploaded source — no invented facts.\n> Note: This is a demo preview. In the real app, Claude analyzes the actual PDF/DOCX and generates notes from its real content.`
+    };
+    state.notes.unshift(newNote);
+    state.noteBusy = false;
+    render();
+    toast('Notes generated ✅', 'success');
+  }, 1500);
+}
+
+function sendChat() {
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg || state.chatBusy) return;
+  state.chatMessages.push({ role: 'user', content: msg });
+  input.value = '';
+  state.chatBusy = true;
+  render();
+
+  // Simulate AI response based on keywords
+  setTimeout(() => {
+    let reply = '';
+    const lower = msg.toLowerCase();
+    if (lower.includes('pythagorean')) {
+      reply = `The **Pythagorean theorem** states that in a right-angled triangle, the square of the hypotenuse equals the sum of the squares of the other two sides:\n\n**a² + b² = c²**\n\nWhere:\n- a, b = lengths of the two legs\n- c = length of the hypotenuse (the side opposite the right angle)\n\n**Example**: If a = 3 and b = 4, then c² = 3² + 4² = 9 + 16 = 25, so c = 5.\n\n_This is from your uploaded Mathematics 2023 paper._`;
+    } else if (lower.includes('summarize') || lower.includes('chapter')) {
+      reply = `Here's a summary based on your uploaded papers:\n\n**Mathematics — Chapter 1**\n- Quadratic equations and their roots\n- The discriminant determines the number and nature of roots\n- Application of the quadratic formula: x = (-b ± √(b²-4ac)) / 2a\n\n**Physics — Mechanics**\n- Newton's laws of motion\n- Kinematic equations: v = u + at, s = ut + ½at²\n- Work, energy, and momentum\n\n_Would you like a deeper dive into any specific topic?_`;
+    } else if (lower.includes('practice') || lower.includes('question')) {
+      reply = `Here are 3 practice questions based on your material:\n\n**1.** Solve: x² - 5x + 6 = 0\n\n**2.** A ball is thrown upward at 15 m/s. How high does it go?\n\n**3.** What is the derivative of cos(x)?\n\n_Reply with your answers and I'll check them for you!_`;
+    } else {
+      reply = `Great question about "${msg}"!\n\n_Note: This is a demo preview — in the real app, I would analyze your uploaded papers and notes to give you a contextual, source-backed answer using Claude AI._\n\n**In the live version, I can:**\n- Search through your uploaded past papers\n- Cite specific pages from your notes\n- Explain difficult concepts step by step\n- Generate targeted practice questions\n- Flag when I'm using outside knowledge vs. your material`;
+    }
+    state.chatMessages.push({ role: 'assistant', content: reply });
+    state.chatBusy = false;
+    render();
+  }, 1000);
+}
+
+// ============================== BOOT ==============================
+document.addEventListener('DOMContentLoaded', () => {
+  renderNav();
+  render();
+  lucide.createIcons();
+});
+</script>
+</body>
+</html>
